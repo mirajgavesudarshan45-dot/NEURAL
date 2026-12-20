@@ -14,7 +14,7 @@ You can also start a build from **Actions → Build Android APK → Run workflow
 
 ## Build locally
 
-Install JDK 21, Gradle 9.3.1, and Android SDK platform 37. Create a local debug signing key named `debug.keystore` in the repository root, then run:
+Install JDK 21, Gradle 9.3.1, and Android SDK platform 36. Create a local debug signing key named `debug.keystore` in the repository root, then run:
 
 ```sh
 gradle assembleDebug
