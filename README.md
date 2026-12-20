@@ -21,3 +21,5 @@ gradle assembleDebug
 ```
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+The downloadable CI APK builds without Firebase credentials and opens to a setup notice. Add your Firebase project's `app/google-services.json` to enable Google Sign-In and vault access, then build again.

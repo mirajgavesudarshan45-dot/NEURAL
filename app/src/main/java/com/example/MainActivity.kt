@@ -114,6 +114,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -136,71 +137,75 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             TeamNeuralForageTheme {
-                var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-                DisposableEffect(Unit) {
-                    val listener = FirebaseAuth.AuthStateListener { auth ->
-                        currentUser = auth.currentUser
-                    }
-                    Firebase.auth.addAuthStateListener(listener)
-                    onDispose {
-                        Firebase.auth.removeAuthStateListener(listener)
-                        interactionCallback = null
-                    }
-                }
-
-                val signedInUser = currentUser
-                if (signedInUser == null) {
-                    interactionCallback = null
-                    LaunchedEffect(Unit) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    }
-                    AuthGateScreen(onAuthSuccess = { /* AuthStateListener drives transition */ })
+                if (FirebaseApp.getApps(this@MainActivity).isEmpty()) {
+                    FirebaseSetupRequiredScreen()
                 } else {
-                    val uid = signedInUser.uid
-                    key(uid) {
-                        val context = LocalContext.current
-                        val scope = rememberCoroutineScope()
-                        val credentialManager = remember(context) { CredentialManager.create(context) }
+                    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+                    DisposableEffect(Unit) {
+                        val listener = FirebaseAuth.AuthStateListener { auth ->
+                            currentUser = auth.currentUser
+                        }
+                        Firebase.auth.addAuthStateListener(listener)
+                        onDispose {
+                            Firebase.auth.removeAuthStateListener(listener)
+                            interactionCallback = null
+                        }
+                    }
 
-                        val vm: VaultViewModel = viewModel(
-                            key = uid,
-                            factory = viewModelFactory {
-                                initializer {
-                                    val app = checkNotNull(this[APPLICATION_KEY])
-                                    val dbId = app.getString(R.string.firestore_database_id)
-                                    val db = FirebaseFirestore.getInstance(dbId)
-                                    VaultViewModel(VaultRepository(db), uid)
+                    val signedInUser = currentUser
+                    if (signedInUser == null) {
+                        interactionCallback = null
+                        LaunchedEffect(Unit) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        }
+                        AuthGateScreen(onAuthSuccess = { /* AuthStateListener drives transition */ })
+                    } else {
+                        val uid = signedInUser.uid
+                        key(uid) {
+                            val context = LocalContext.current
+                            val scope = rememberCoroutineScope()
+                            val credentialManager = remember(context) { CredentialManager.create(context) }
+
+                            val vm: VaultViewModel = viewModel(
+                                key = uid,
+                                factory = viewModelFactory {
+                                    initializer {
+                                        val app = checkNotNull(this[APPLICATION_KEY])
+                                        val dbId = app.getString(R.string.firestore_database_id)
+                                        val db = FirebaseFirestore.getInstance(dbId)
+                                        VaultViewModel(VaultRepository(db), uid)
+                                    }
                                 }
-                            }
-                        )
-                        interactionCallback = { vm.registerUserInteraction() }
-                        val state by vm.uiState.collectAsStateWithLifecycle()
+                            )
+                            interactionCallback = { vm.registerUserInteraction() }
+                            val state by vm.uiState.collectAsStateWithLifecycle()
 
-                        val handleSignOut: () -> Unit = {
-                            signOutVault(credentialManager, scope)
-                        }
-
-                        // Dynamically apply FLAG_SECURE according to Admin policy
-                        LaunchedEffect(state.securityConfig.screenshotProtectionEnabled) {
-                            if (state.securityConfig.screenshotProtectionEnabled) {
-                                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                            } else {
-                                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                            }
-                        }
-
-                        // Trigger auto-lock sign-out when inactivity timer expires
-                        LaunchedEffect(state.autoLockTriggered) {
-                            if (state.autoLockTriggered) {
+                            val handleSignOut: () -> Unit = {
                                 signOutVault(credentialManager, scope)
                             }
-                        }
 
-                        TeamNeuralForageApp(
-                            state = state,
-                            viewModel = vm,
-                            onSignOut = handleSignOut
-                        )
+                            // Dynamically apply FLAG_SECURE according to Admin policy
+                            LaunchedEffect(state.securityConfig.screenshotProtectionEnabled) {
+                                if (state.securityConfig.screenshotProtectionEnabled) {
+                                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                                } else {
+                                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                                }
+                            }
+
+                            // Trigger auto-lock sign-out when inactivity timer expires
+                            LaunchedEffect(state.autoLockTriggered) {
+                                if (state.autoLockTriggered) {
+                                    signOutVault(credentialManager, scope)
+                                }
+                            }
+
+                            TeamNeuralForageApp(
+                                state = state,
+                                viewModel = vm,
+                                onSignOut = handleSignOut
+                            )
+                        }
                     }
                 }
             }
@@ -210,6 +215,31 @@ class MainActivity : ComponentActivity() {
     override fun onUserInteraction() {
         super.onUserInteraction()
         interactionCallback?.invoke()
+    }
+}
+
+@Composable
+private fun FirebaseSetupRequiredScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianVoid)
+            .padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "Firebase setup required",
+            style = MaterialTheme.typography.headlineSmall,
+            color = TextPrimary,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "Add the Firebase configuration file app/google-services.json to enable sign-in and vault access.",
+            color = TextSecondary,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
