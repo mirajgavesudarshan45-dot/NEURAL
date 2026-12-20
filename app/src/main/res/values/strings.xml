@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Team Neural Forage</string>
+    <string name="brand_wordmark">TEAM NEURAL FORAGE</string>
+    <string name="brand_tagline">Private 10-Seat Encrypted Knowledge Vault</string>
+    <string name="content_desc_vault_logo">Team Neural Forage security emblem</string>
+    <string name="content_desc_course_cover">Course artwork banner</string>
+    <string name="content_desc_toggle_password">Toggle password visibility</string>
+    <string name="content_desc_back">Navigate back</string>
+    <string name="content_desc_lock_vault">Lock vault and sign out</string>
+</resources>
+

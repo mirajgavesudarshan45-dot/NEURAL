@@ -1,0 +1,6 @@
+{
+  "name": "Team Neural Forage",
+  "description": "Private 10-member learning vault with admin-approved Google Sign-In access, course management, and video lessons.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

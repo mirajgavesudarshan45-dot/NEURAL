@@ -1,0 +1,360 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Security Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSeatDocId(seatId) {
+      return seatId is string && seatId.matches('^seat_([1-9]|10)$');
+    }
+
+    function isValidVaultSlotDocId(slotId) {
+      return slotId is string && slotId.matches('^slot_[1-9]$');
+    }
+
+    function isValidUsername(u) {
+      return u is string && u.size() >= 3 && u.size() <= 32 && u.matches('^[a-z0-9._-]+$');
+    }
+
+    function isValidPasswordHash(h) {
+      return h is string && h.size() >= 20 && h.size() <= 160 && h.matches('^(H256|H1):[0-9]+:[A-Za-z0-9+/=]+$');
+    }
+
+    function isValidSalt(s) {
+      return s is string && s.size() >= 16 && s.size() <= 64;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isRootAdminEmail() {
+      return isSignedIn() &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email_verified == true &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email == 'mirajgavesudarshan45@gmail.com';
+    }
+
+    function isAdmin() {
+      return isRootAdminEmail() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isApprovedMember() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'APPROVED';
+    }
+
+    function isSafeVideoUrl(url) {
+      return url is string && url.size() <= 1000 &&
+        (url == '' || url.matches('^https://[^\\s]+$') || url.matches('^content://[^\\s]+$'));
+    }
+
+    function isValidBoundedUids(list) {
+      return list is list && list.size() <= 10 &&
+        (list.size() == 0 || list[0] is string);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.role in ['ADMIN', 'MEMBER'] &&
+        data.status in ['PENDING', 'APPROVED', 'SUSPENDED', 'REVOKED'] &&
+        data.clearanceLevel in ['ROOT ADMIN', 'UNVERIFIED', 'LEVEL 1', 'LEVEL 2', 'LEVEL 3', 'REVOKED'] &&
+        data.fingerprint is string && data.fingerprint.size() >= 4 && data.fingerprint.size() <= 40 &&
+        (!('seatNumber' in data) || data.seatNumber == null || (data.seatNumber is int && data.seatNumber >= 1 && data.seatNumber <= 10)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+        (!('approvedAt' in data) || data.approvedAt == null || (data.approvedAt is timestamp && data.approvedAt <= request.time)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSeat(data) {
+      return data.seatNumber is int && data.seatNumber >= 1 && data.seatNumber <= 10 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.memberEmail is string && data.memberEmail.size() >= 5 && data.memberEmail.size() <= 120 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 80 &&
+        data.assignedAt is timestamp && data.assignedAt <= request.time;
+    }
+
+    function isValidCourse(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 80 &&
+        data.subtitle is string && data.subtitle.size() <= 240 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 24 &&
+        data.coverKey in ['neural', 'security', 'systems', 'vault'] &&
+        data.clearanceRequired in ['LEVEL 1', 'LEVEL 2', 'LEVEL 3'] &&
+        data.openToAllApproved is bool &&
+        isValidBoundedUids(data.grantedUids) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCourseVideo(data) {
+      return data.courseId is string && isValidId(data.courseId) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+        data.durationLabel is string && data.durationLabel.size() >= 1 && data.durationLabel.size() <= 24 &&
+        isSafeVideoUrl(data.sourceUrl) &&
+        data.notes is string && data.notes.size() <= 1500 &&
+        data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+        data.openToAllApproved is bool &&
+        isValidBoundedUids(data.grantedUids) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVideoProgress(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.videoId is string && isValidId(data.videoId) &&
+        data.courseId is string && isValidId(data.courseId) &&
+        data.completed is bool &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorEmail is string && data.actorEmail.size() >= 5 && data.actorEmail.size() <= 120 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 60 &&
+        data.target is string && data.target.size() >= 1 && data.target.size() <= 160 &&
+        data.details is string && data.details.size() <= 300 &&
+        data.prevHash is string && data.prevHash.size() == 64 &&
+        data.entryHash is string && data.entryHash.size() == 64 &&
+        data.eventTimestampMs is int && data.eventTimestampMs > 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSecurityConfig(data) {
+      return data.screenshotProtectionEnabled is bool &&
+        data.watermarkVideos is bool &&
+        data.autoLockMinutes in [0, 2, 5, 15] &&
+        data.maxSeats == 10 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminVaultCredential(data) {
+      return isValidUsername(data.username) &&
+        isValidSalt(data.salt) &&
+        isValidPasswordHash(data.passwordHash) &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVaultSlot(data) {
+      return data.slotNumber is int && data.slotNumber >= 1 && data.slotNumber <= 9 &&
+        isValidUsername(data.username) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        isValidSalt(data.salt) &&
+        isValidPasswordHash(data.passwordHash) &&
+        data.active is bool &&
+        data.clearanceLevel in ['LEVEL 1', 'LEVEL 2', 'LEVEL 3'] &&
+        data.grantedCourseIds is list && data.grantedCourseIds.size() <= 50 &&
+        data.fingerprint is string && data.fingerprint.size() >= 4 && data.fingerprint.size() <= 40 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- Admin Registry ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, delete: if false;
+      allow create, update: if isValidId(adminUid) && isAdmin() &&
+        incoming().keys().hasAll(['userId', 'email', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'createdAt']) &&
+        incoming().userId == adminUid &&
+        incoming().email is string && incoming().email.size() <= 120 &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+    }
+
+    // --- Users (PII isolated: owner or admin only) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Self-registration strictly forces PENDING MEMBER (no self-approval or role escalation!)
+      allow create: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) && (
+        (
+          isOwner(userId) &&
+          isRootAdminEmail() &&
+          incoming().userId == userId &&
+          incoming().email == request.auth.token.email &&
+          incoming().role == 'ADMIN' &&
+          incoming().status == 'APPROVED' &&
+          incoming().clearanceLevel == 'ROOT ADMIN' &&
+          incoming().keys().hasAll(['userId', 'fullName', 'email', 'role', 'status', 'clearanceLevel', 'fingerprint', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'fullName', 'email', 'role', 'status', 'seatNumber', 'clearanceLevel', 'fingerprint', 'note', 'createdAt', 'updatedAt', 'approvedAt'])
+        ) || (
+          isOwner(userId) &&
+          incoming().userId == userId &&
+          ('email' in request.auth.token) &&
+          incoming().email == request.auth.token.email &&
+          incoming().role == 'MEMBER' &&
+          incoming().status == 'PENDING' &&
+          incoming().clearanceLevel == 'UNVERIFIED' &&
+          (!('seatNumber' in incoming()) || incoming().seatNumber == null) &&
+          incoming().keys().hasAll(['userId', 'fullName', 'email', 'role', 'status', 'clearanceLevel', 'fingerprint', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'fullName', 'email', 'role', 'status', 'clearanceLevel', 'fingerprint', 'note', 'createdAt', 'updatedAt'])
+        )
+      );
+
+      // Update: Admin can approve/revoke/assign seat & clearance; member can only edit name/note (never status/role/seat!)
+      allow update: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'role', 'status', 'seatNumber', 'clearanceLevel', 'note', 'approvedAt', 'updatedAt'])
+          ) || (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().clearanceLevel == existing().clearanceLevel &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'note', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin() && existing().role == 'MEMBER';
+
+      // Per-user lesson completion progress
+      match /progress/{videoId} {
+        allow get: if isValidId(userId) && isValidId(videoId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create, update: if isValidId(userId) && isValidId(videoId) && isOwner(userId) &&
+          isValidVideoProgress(incoming()) &&
+          incoming().keys().hasAll(['userId', 'videoId', 'courseId', 'completed', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'videoId', 'courseId', 'completed', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(videoId) && isOwner(userId);
+      }
+    }
+
+    // --- Hard-Capped 10-Seat Pool (strictly seat_1 .. seat_10) ---
+    match /seats/{seatId} {
+      allow get: if isValidSeatDocId(seatId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidSeatDocId(seatId) && isAdmin() &&
+        isValidSeat(incoming()) &&
+        incoming().keys().hasAll(['seatNumber', 'userId', 'memberEmail', 'memberName', 'assignedAt']) &&
+        incoming().keys().hasOnly(['seatNumber', 'userId', 'memberEmail', 'memberName', 'assignedAt']) &&
+        seatId == 'seat_' + string(incoming().seatNumber);
+      allow delete: if isValidSeatDocId(seatId) && isAdmin();
+    }
+
+    // --- Protected Courses (max 10 granted UIDs per course) ---
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && (
+        isAdmin() ||
+        (isApprovedMember() && (existing().openToAllApproved == true || request.auth.uid in existing().grantedUids))
+      );
+      // List checks use one constant-path lookup (isApprovedMember) plus flat resource.data fields
+      allow list: if isAdmin() ||
+        (isApprovedMember() && (existing().openToAllApproved == true || request.auth.uid in existing().grantedUids));
+      allow create: if isValidId(courseId) && isAdmin() && isValidCourse(incoming()) &&
+        incoming().keys().hasAll(['title', 'subtitle', 'category', 'coverKey', 'clearanceRequired', 'openToAllApproved', 'grantedUids', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['title', 'subtitle', 'category', 'coverKey', 'clearanceRequired', 'openToAllApproved', 'grantedUids', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(courseId) && isAdmin() && isValidCourse(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'category', 'coverKey', 'clearanceRequired', 'openToAllApproved', 'grantedUids', 'updatedAt']);
+      allow delete: if isValidId(courseId) && isAdmin();
+
+      // --- Course Videos (denormalized grantedUids & openToAllApproved for flat evaluation) ---
+      match /videos/{videoId} {
+        allow get: if isValidId(courseId) && isValidId(videoId) && (
+          isAdmin() ||
+          (isApprovedMember() && (existing().openToAllApproved == true || request.auth.uid in existing().grantedUids))
+        );
+        allow list: if isAdmin() ||
+          (isApprovedMember() && (existing().openToAllApproved == true || request.auth.uid in existing().grantedUids));
+        allow create: if isValidId(courseId) && isValidId(videoId) && isAdmin() &&
+          isValidCourseVideo(incoming()) &&
+          incoming().courseId == courseId &&
+          exists(/databases/$(database)/documents/courses/$(courseId)) &&
+          incoming().keys().hasAll(['courseId', 'title', 'durationLabel', 'sourceUrl', 'notes', 'orderIndex', 'openToAllApproved', 'grantedUids', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['courseId', 'title', 'durationLabel', 'sourceUrl', 'notes', 'orderIndex', 'openToAllApproved', 'grantedUids', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(courseId) && isValidId(videoId) && isAdmin() &&
+          isValidCourseVideo(incoming()) &&
+          incoming().courseId == existing().courseId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'durationLabel', 'sourceUrl', 'notes', 'orderIndex', 'openToAllApproved', 'grantedUids', 'updatedAt']);
+        allow delete: if isValidId(courseId) && isValidId(videoId) && isAdmin();
+      }
+    }
+
+    // --- Append-Only Tamper-Evident Audit Trail (Admin Only) ---
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() &&
+        isValidAuditLog(incoming()) &&
+        incoming().keys().hasAll(['actorEmail', 'action', 'target', 'details', 'prevHash', 'entryHash', 'eventTimestampMs', 'createdAt']) &&
+        incoming().keys().hasOnly(['actorEmail', 'action', 'target', 'details', 'prevHash', 'entryHash', 'eventTimestampMs', 'createdAt']);
+      allow update, delete: if false;
+    }
+
+    // --- Global Vault Security Policy ---
+    match /config/security {
+      allow get: if isSignedIn();
+      allow list, delete: if false;
+      allow create, update: if isAdmin() &&
+        isValidSecurityConfig(incoming()) &&
+        incoming().keys().hasAll(['screenshotProtectionEnabled', 'watermarkVideos', 'autoLockMinutes', 'maxSeats', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['screenshotProtectionEnabled', 'watermarkVideos', 'autoLockMinutes', 'maxSeats', 'updatedBy', 'updatedAt']) &&
+        incoming().updatedBy == request.auth.uid;
+    }
+
+    // --- Admin Master Username & Salted Password Hash (Admin Only) ---
+    match /config/admin_vault {
+      allow get: if isAdmin();
+      allow list, delete: if false;
+      allow create, update: if isAdmin() &&
+        isValidAdminVaultCredential(incoming()) &&
+        incoming().keys().hasAll(['username', 'salt', 'passwordHash', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['username', 'salt', 'passwordHash', 'updatedBy', 'updatedAt']) &&
+        incoming().updatedBy == request.auth.uid;
+    }
+
+    // --- Hard-Capped 9 Member Username/Password Slots (1 Admin + 9 Members = 10 Total) ---
+    match /vault_slots/{slotId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidVaultSlotDocId(slotId) && isAdmin() &&
+        isValidVaultSlot(incoming()) &&
+        slotId == 'slot_' + string(incoming().slotNumber) &&
+        incoming().keys().hasAll(['slotNumber', 'username', 'displayName', 'salt', 'passwordHash', 'active', 'clearanceLevel', 'grantedCourseIds', 'fingerprint', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['slotNumber', 'username', 'displayName', 'salt', 'passwordHash', 'active', 'clearanceLevel', 'grantedCourseIds', 'fingerprint', 'createdAt', 'updatedAt']);
+      allow update: if isValidVaultSlotDocId(slotId) && isAdmin() &&
+        isValidVaultSlot(incoming()) &&
+        incoming().slotNumber == existing().slotNumber &&
+        slotId == 'slot_' + string(incoming().slotNumber) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'salt', 'passwordHash', 'active', 'clearanceLevel', 'grantedCourseIds', 'fingerprint', 'updatedAt']);
+      allow delete: if isValidVaultSlotDocId(slotId) && isAdmin();
+    }
+  }
+}

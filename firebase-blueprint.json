@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account with approval status, assigned seat (1-10), clearance tier, and cryptographic fingerprint.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "fullName": { "type": "string", "description": "User display name (2-80 chars)." },
+        "email": { "type": "string", "description": "Verified Google account email." },
+        "role": { "type": "string", "enum": ["ADMIN", "MEMBER"], "description": "Role tier controlled strictly by admin." },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "SUSPENDED", "REVOKED"], "description": "Approval state gating vault access." },
+        "seatNumber": { "type": "integer", "description": "Assigned seat number 1..10 for approved members." },
+        "clearanceLevel": { "type": "string", "enum": ["ROOT ADMIN", "UNVERIFIED", "LEVEL 1", "LEVEL 2", "LEVEL 3", "REVOKED"] },
+        "fingerprint": { "type": "string", "description": "Short SHA-256 identity fingerprint." },
+        "note": { "type": "string", "description": "Optional applicant role or admin note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." },
+        "approvedAt": { "type": "string", "format": "date-time", "description": "Timestamp when admin approved seat." }
+      },
+      "required": ["userId", "fullName", "email", "role", "status", "clearanceLevel", "fingerprint", "createdAt", "updatedAt"]
+    },
+    "SeatAllocation": {
+      "title": "SeatAllocation",
+      "description": "Hard-capped 10-seat occupancy slot (doc ID strictly seat_1 through seat_10).",
+      "type": "object",
+      "properties": {
+        "seatNumber": { "type": "integer", "description": "Slot index 1..10." },
+        "userId": { "type": "string", "description": "Assigned approved member UID." },
+        "memberEmail": { "type": "string", "description": "Assigned member email." },
+        "memberName": { "type": "string", "description": "Assigned member display name." },
+        "assignedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["seatNumber", "userId", "memberEmail", "memberName", "assignedAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Gated course accessible to Root Admin and approved members with explicit grant or openToAllApproved.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "category": { "type": "string" },
+        "coverKey": { "type": "string", "enum": ["neural", "security", "systems", "vault"] },
+        "clearanceRequired": { "type": "string", "enum": ["LEVEL 1", "LEVEL 2", "LEVEL 3"] },
+        "openToAllApproved": { "type": "boolean" },
+        "grantedUids": { "type": "array", "description": "Bounded list of up to 10 approved member UIDs." },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subtitle", "category", "coverKey", "clearanceRequired", "openToAllApproved", "grantedUids", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CourseVideo": {
+      "title": "CourseVideo",
+      "description": "Course video lesson with denormalized access metadata for flat zero-get security checks.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string" },
+        "title": { "type": "string" },
+        "durationLabel": { "type": "string" },
+        "sourceUrl": { "type": "string" },
+        "notes": { "type": "string" },
+        "orderIndex": { "type": "integer" },
+        "openToAllApproved": { "type": "boolean" },
+        "grantedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "title", "durationLabel", "sourceUrl", "notes", "orderIndex", "openToAllApproved", "grantedUids", "createdAt", "updatedAt"]
+    },
+    "VideoProgress": {
+      "title": "VideoProgress",
+      "description": "Per-user lesson completion tracking isolated under /users/{userId}/progress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "videoId": { "type": "string" },
+        "courseId": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "videoId", "courseId", "completed", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only SHA-256 chained audit trail visible only to Root Admin.",
+      "type": "object",
+      "properties": {
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "target": { "type": "string" },
+        "details": { "type": "string" },
+        "prevHash": { "type": "string" },
+        "entryHash": { "type": "string" },
+        "eventTimestampMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorEmail", "action", "target", "details", "prevHash", "entryHash", "eventTimestampMs", "createdAt"]
+    },
+    "SecurityConfig": {
+      "title": "SecurityConfig",
+      "description": "Global vault security policy managed exclusively by Root Admin.",
+      "type": "object",
+      "properties": {
+        "screenshotProtectionEnabled": { "type": "boolean" },
+        "watermarkVideos": { "type": "boolean" },
+        "autoLockMinutes": { "type": "integer" },
+        "maxSeats": { "type": "integer" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["screenshotProtectionEnabled", "watermarkVideos", "autoLockMinutes", "maxSeats", "updatedBy", "updatedAt"]
+    },
+    "AdminVaultCredential": {
+      "title": "AdminVaultCredential",
+      "description": "Salted PBKDF2-HMAC-SHA256 Admin master username and password hash (Admin only).",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "salt": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "salt", "passwordHash", "updatedBy", "updatedAt"]
+    },
+    "VaultSlot": {
+      "title": "VaultSlot",
+      "description": "One of exactly 9 username/password member credential slots (slot_1..slot_9), storing only salted PBKDF2 hashes.",
+      "type": "object",
+      "properties": {
+        "slotNumber": { "type": "integer" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "salt": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "active": { "type": "boolean" },
+        "clearanceLevel": { "type": "string", "enum": ["LEVEL 1", "LEVEL 2", "LEVEL 3"] },
+        "grantedCourseIds": { "type": "array" },
+        "fingerprint": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slotNumber", "username", "displayName", "salt", "passwordHash", "active", "clearanceLevel", "grantedCourseIds", "fingerprint", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles and approval states." },
+    "/seats/{seatId}": { "schema": { "$ref": "#/entities/SeatAllocation" }, "description": "Strictly capped 10-seat registry (seat_1..seat_10)." },
+    "/courses/{courseId}": { "schema": { "$ref": "#/entities/Course" }, "description": "Protected courses with bounded grantedUids." },
+    "/courses/{courseId}/videos/{videoId}": { "schema": { "$ref": "#/entities/CourseVideo" }, "description": "Course video lessons with denormalized access metadata." },
+    "/users/{userId}/progress/{videoId}": { "schema": { "$ref": "#/entities/VideoProgress" }, "description": "Per-user lesson completion progress." },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Append-only SHA-256 chained audit trail." },
+    "/config/security": { "schema": { "$ref": "#/entities/SecurityConfig" }, "description": "Global vault security policy." },
+    "/config/admin_vault": { "schema": { "$ref": "#/entities/AdminVaultCredential" }, "description": "Root Admin salted PBKDF2 master password hash." },
+    "/vault_slots/{slotId}": { "schema": { "$ref": "#/entities/VaultSlot" }, "description": "Strictly capped 9 member username/password slots (slot_1..slot_9)." }
+  }
+}
